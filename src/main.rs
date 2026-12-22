@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use beads_tui::{
     agent::{AgentKind, AgentSelection},
-    app::{App, Screen, ScrollPane},
+    app::{App, Screen, ScrollPane, projects::Browser},
     bd::ListView,
     ui,
     work::{LaunchReport, LaunchTarget, WorkLauncher, WorkRequest},
@@ -34,19 +34,67 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+fn project_input(browser: &mut Browser, area: Rect, input: Event) -> bool {
+    let Some(picker) = &mut browser.picker else {
+        return false;
+    };
+    match input {
+        Event::Key(key) if key.kind == KeyEventKind::Press => match key.code {
+            KeyCode::Char('q') => return true,
+            KeyCode::Esc | KeyCode::Char('p') if browser.app.is_some() => browser.picker = None,
+            KeyCode::Char('r') if !picker.loading() => browser.open_picker(),
+            KeyCode::Up | KeyCode::Char('k') => picker.step(-1),
+            KeyCode::Down | KeyCode::Char('j') => picker.step(1),
+            KeyCode::Home => picker.step(isize::MIN),
+            KeyCode::End => picker.step(isize::MAX),
+            KeyCode::Enter => {
+                let index = picker.selected;
+                browser.choose(index);
+            }
+            _ => {}
+        },
+        Event::Mouse(mouse) => match mouse.kind {
+            MouseEventKind::ScrollUp => picker.step(-1),
+            MouseEventKind::ScrollDown => picker.step(1),
+            MouseEventKind::Down(MouseButton::Left) => {
+                if let Some(index) = ui::project_at(area, picker, mouse.column, mouse.row) {
+                    browser.choose(index);
+                }
+            }
+            _ => {}
+        },
+        _ => {}
+    }
+    false
+}
+
 fn run(terminal: &mut ratatui::DefaultTerminal, route: beads_tui::bd::Route) -> Result<()> {
     let mut agents = AgentSelection::load(&route);
-    let mut app = App::load(route);
-    if let Some(diagnostic) = agents.take_diagnostic() {
+    let mut browser = Browser::new(route);
+    if let Some(diagnostic) = agents.take_diagnostic()
+        && let Some(app) = &mut browser.app
+    {
         app.report_work_started(diagnostic, None);
     }
     let launcher = WorkLauncher::default();
 
     let mut last_click: Option<(String, u16, u16, Instant)> = None;
     loop {
-        app.poll();
-        app.tick(Instant::now());
-        terminal.draw(|frame| ui::draw(frame, &mut app, agents.selected()))?;
+        browser.poll();
+        if let Some(picker) = &browser.picker {
+            last_click = None;
+            let area = terminal
+                .draw(|frame| ui::draw_projects(frame, picker))?
+                .area;
+            if event::poll(Duration::from_millis(100))?
+                && project_input(&mut browser, area, event::read()?)
+            {
+                return Ok(());
+            }
+            continue;
+        }
+        let app = browser.app.as_mut().expect("active project or picker");
+        terminal.draw(|frame| ui::draw(frame, app, agents.selected()))?;
 
         if !event::poll(Duration::from_millis(250))? {
             continue;
@@ -95,13 +143,8 @@ fn run(terminal: &mut ratatui::DefaultTerminal, route: beads_tui::bd::Route) -> 
                         continue;
                     }
                     MouseEventKind::Down(MouseButton::Left) => {
-                        let target = ui::click_target(
-                            area,
-                            &app,
-                            agents.selected(),
-                            mouse.column,
-                            mouse.row,
-                        );
+                        let target =
+                            ui::click_target(area, app, agents.selected(), mouse.column, mouse.row);
                         let identity = match &target {
                             Some(ui::ClickTarget::Issue(index)) => {
                                 Some(format!("list:{}", app.issues[app.visible[*index]].id))
@@ -194,6 +237,11 @@ fn run(terminal: &mut ratatui::DefaultTerminal, route: beads_tui::bd::Route) -> 
             UpdateAction::Ignore => continue,
             UpdateAction::PassThrough => {}
         }
+        if code == KeyCode::Char('p') && app.project.is_some() && (!app.filtering || from_mouse) {
+            app.filtering = false;
+            browser.open_picker();
+            continue;
+        }
         app.clear_work_success();
         if code == KeyCode::Esc && app.dismiss_work_error() {
             continue;
@@ -219,13 +267,13 @@ fn run(terminal: &mut ratatui::DefaultTerminal, route: beads_tui::bd::Route) -> 
                 KeyCode::Enter => app.open_selected_relationship(),
                 KeyCode::Char('r') => app.reload_issue(),
                 KeyCode::Char('w') => {
-                    start_work(&mut app, terminal, &launcher, agents.selected(), false)?
+                    start_work(app, terminal, &launcher, agents.selected(), false)?
                 }
                 KeyCode::Char('W') => {
-                    start_work(&mut app, terminal, &launcher, agents.selected(), true)?
+                    start_work(app, terminal, &launcher, agents.selected(), true)?
                 }
-                KeyCode::Char('a') => shift_agent(&mut app, &mut agents, true),
-                KeyCode::Char('A') => shift_agent(&mut app, &mut agents, false),
+                KeyCode::Char('a') => shift_agent(app, &mut agents, true),
+                KeyCode::Char('A') => shift_agent(app, &mut agents, false),
                 _ => {}
             }
             continue;
@@ -250,14 +298,10 @@ fn run(terminal: &mut ratatui::DefaultTerminal, route: beads_tui::bd::Route) -> 
             KeyCode::Char('/') => app.filtering = true,
             KeyCode::Char('r') => app.refresh(),
             KeyCode::Enter => app.open_selected_issue(),
-            KeyCode::Char('w') => {
-                start_work(&mut app, terminal, &launcher, agents.selected(), false)?
-            }
-            KeyCode::Char('W') => {
-                start_work(&mut app, terminal, &launcher, agents.selected(), true)?
-            }
-            KeyCode::Char('a') => shift_agent(&mut app, &mut agents, true),
-            KeyCode::Char('A') => shift_agent(&mut app, &mut agents, false),
+            KeyCode::Char('w') => start_work(app, terminal, &launcher, agents.selected(), false)?,
+            KeyCode::Char('W') => start_work(app, terminal, &launcher, agents.selected(), true)?,
+            KeyCode::Char('a') => shift_agent(app, &mut agents, true),
+            KeyCode::Char('A') => shift_agent(app, &mut agents, false),
             KeyCode::Char('x') => app.clear_filter(),
             KeyCode::Char('s') => app.cycle_sort(),
             KeyCode::Char('1') => app.set_view(ListView::Active),

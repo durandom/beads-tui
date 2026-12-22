@@ -1,5 +1,7 @@
 mod optional;
+pub mod projects;
 pub use optional::{Content, Panel};
+use projects::Bookmark;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     sync::{
@@ -295,6 +297,8 @@ impl Drop for Prefetcher {
 
 pub struct App {
     pub route: Route,
+    pub project: Option<crate::bd::registry::Location>,
+    resume_selection: Option<String>,
     _owner: Arc<()>,
     optional: Option<optional::Optional>,
     blocking: optional::Blocking,
@@ -356,13 +360,13 @@ const REVISION_POLL_INTERVAL: Duration = Duration::from_secs(2);
 const RECONCILIATION_INTERVAL: Duration = Duration::from_secs(30);
 
 impl App {
-    pub fn load(route: Route) -> Self {
+    fn load(route: Route, bookmark: Bookmark) -> Self {
         let owner = Arc::new(());
         let source = CliSource {
             route: route.clone(),
             owner: Arc::downgrade(&owner),
         };
-        let mut app = Self::new(Box::new(source), route, owner);
+        let mut app = Self::new(Box::new(source), route, owner, bookmark);
         app.optional = Some(optional::Optional::start(&app.route));
         app.start_event_monitor();
         app.updates = crate::update::UpdateChecker::start(&app.route);
@@ -371,13 +375,15 @@ impl App {
 
     #[cfg(test)]
     fn with_source(source: Box<dyn IssueSource>) -> Self {
-        Self::new(source, Route::Direct, Arc::new(()))
+        Self::new(source, Route::Direct, Arc::new(()), Bookmark::default())
     }
 
-    fn new(source: Box<dyn IssueSource>, route: Route, owner: Arc<()>) -> Self {
+    fn new(source: Box<dyn IssueSource>, route: Route, owner: Arc<()>, bookmark: Bookmark) -> Self {
         let mut app = Self {
             route,
             _owner: owner,
+            project: None,
+            resume_selection: bookmark.selected,
             optional: None,
             blocking: Default::default(),
             panel: None,
@@ -390,8 +396,8 @@ impl App {
             visible: Vec::new(),
             detail: None,
             list_state: ListState::default(),
-            filter: String::new(),
-            server_filters: vec![],
+            filter: bookmark.filter,
+            server_filters: bookmark.server_filters,
             applied_filters: vec![],
             applied_options: ListOptions::default(),
             list_error: None,
@@ -405,8 +411,8 @@ impl App {
             showing_refresh: false,
             auto_refresh_error: None,
             event_refresh_error: None,
-            view: ListView::default(),
-            sort: ListSort::default(),
+            view: bookmark.options.view,
+            sort: bookmark.options.sort,
             screen: Screen::default(),
             loading_detail: false,
             relationship_index: 0,
@@ -461,7 +467,10 @@ impl App {
                     self.showing_refresh = false;
                     match result {
                         Ok(issues) => {
-                            let selected_id = self.selected_issue().map(|issue| issue.id.clone());
+                            let selected_id = self
+                                .resume_selection
+                                .take()
+                                .or_else(|| self.selected_issue().map(|issue| issue.id.clone()));
                             // A selective list can reveal a lost row or a changed
                             // timestamp or status even when the journal named another issue.
                             // Linked previews have no timestamp of their own.

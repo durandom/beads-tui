@@ -27,7 +27,7 @@ impl Reader {
         self.execute(command, ids, Duration::from_secs(30))
     }
 
-    fn execute(
+    pub(super) fn execute(
         &self,
         mut command: std::process::Command,
         ids: &[String],

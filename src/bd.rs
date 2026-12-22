@@ -2,6 +2,7 @@ pub mod capability;
 pub mod history;
 pub(crate) mod optional;
 pub mod readiness;
+pub mod registry;
 pub mod tree;
 use std::{ffi::OsStr, io, path::PathBuf, process::Command, sync::Weak};
 
@@ -1651,7 +1652,7 @@ mod tests {
                 (
                     "vega",
                     r#"test "$1 $2 $3 $4" = 'bd run -- -C'
-test "$5" = "$PWD"
+test "$5" = "$PWD/other checkout"
 test "$6" = --readonly
 echo "refused $7" >&2
 exit 1"#,
@@ -1685,9 +1686,28 @@ exit 1"#,
             0
         );
         assert!(EventMonitor::start(&route).unwrap().is_none());
-        let err = list(ListOptions::default()).unwrap_err();
-        assert!(err.to_string().contains("refused list"));
         let owner = Arc::new(());
+        let route = Route::Vega(std::env::current_dir().unwrap().join("other checkout"));
+        let source = CliSource {
+            route: route.clone(),
+            owner: Arc::downgrade(&owner),
+        };
+        let err = source.list(ListOptions::default()).unwrap_err();
+        assert!(err.to_string().contains("refused list"));
+        assert!(
+            source
+                .revision()
+                .unwrap_err()
+                .to_string()
+                .contains("refused vc")
+        );
+        assert!(
+            source
+                .show("same-1")
+                .unwrap_err()
+                .to_string()
+                .contains("refused show")
+        );
         let reader = optional::Reader {
             route,
             owner: Arc::downgrade(&owner),
