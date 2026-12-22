@@ -1,5 +1,6 @@
 > **Vega fork** · [Build and configure the fork](docs/vega.md) and run
-> `BTUI_BD=vega btui` in a provisioned checkout. The release badges, archives
+> `BTUI_BD=vega btui`. Press `p` or click **p projects** to [switch checkouts](docs/vega.md#switch-projects).
+> The release badges, archives
 > and launcher examples below refer to upstream. Agent launches and update
 > checks default off and stay off on the Vega route.
 

@@ -31,12 +31,13 @@ impl Drop for Optional {
     }
 }
 impl Optional {
-    pub(super) fn start() -> Self {
+    pub(super) fn start(route: &bd::Route) -> Self {
         let caps = Arc::default();
         let owner = Arc::new(());
         let spawn = |name: &str| {
             let (jobs, rx) = mpsc::channel::<Job>();
             let mut reader = Reader {
+                route: route.clone(),
                 owner: Arc::downgrade(&owner),
                 request: Arc::downgrade(&owner),
             };

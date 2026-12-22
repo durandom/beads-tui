@@ -9,7 +9,7 @@ use ratatui::{
 
 use crate::{
     agent::AgentKind,
-    app::{App, Screen, ScrollPane},
+    app::{App, Screen, ScrollPane, projects::Picker},
     bd::Issue,
     update::UpdateState,
 };
@@ -22,6 +22,106 @@ const BLUE: Color = Color::Rgb(137, 180, 250);
 const GREEN: Color = Color::Rgb(166, 227, 161);
 const YELLOW: Color = Color::Rgb(249, 226, 175);
 const RED: Color = Color::Rgb(243, 139, 168);
+
+const PROJECT_KEY: &str = " p projects ";
+
+fn header(app: &App, line: Line<'static>) -> Text<'static> {
+    let Some(location) = &app.project else {
+        return Text::from(line);
+    };
+    Text::from(vec![
+        Line::from(vec![
+            Span::styled(
+                PROJECT_KEY,
+                Style::default().bg(MAUVE).fg(Color::Black).bold(),
+            ),
+            Span::styled(
+                format!(" {} ", location.project),
+                Style::default().fg(INK).bold(),
+            ),
+            Span::styled(" · Vega · polling only", Style::default().fg(MUTED)),
+        ]),
+        line,
+    ])
+}
+
+fn project_rows(area: Rect, picker: &Picker) -> (Rect, usize) {
+    let rows = Rect::new(
+        area.x,
+        area.y.saturating_add(2),
+        area.width,
+        area.height.saturating_sub(3),
+    );
+    let offset = (picker.selected + 1).saturating_sub(rows.height as usize);
+    (rows, offset)
+}
+
+pub fn project_at(area: Rect, picker: &Picker, x: u16, y: u16) -> Option<usize> {
+    let (rows, offset) = project_rows(area, picker);
+    if !rows.contains(Position::new(x, y)) {
+        return None;
+    }
+    let index = offset + usize::from(y - rows.y);
+    (index < picker.rows.len()).then_some(index)
+}
+
+pub fn draw_projects(frame: &mut Frame, picker: &Picker) {
+    let area = frame.area();
+    let (rows, offset) = project_rows(area, picker);
+    let status = if picker.loading() {
+        "Reading the Vega registry…".to_owned()
+    } else if let Some(error) = &picker.error {
+        error.clone()
+    } else if picker.rows.is_empty() {
+        "No registered projects. Check vega bd status.".to_owned()
+    } else {
+        format!("{} / {}", picker.selected + 1, picker.rows.len())
+    };
+    frame.render_widget(
+        Line::from(vec![
+            Span::styled(" Projects   ", Style::default().fg(MAUVE).bold()),
+            Span::styled(
+                status,
+                Style::default().fg(if picker.error.is_some() { RED } else { MUTED }),
+            ),
+        ]),
+        area,
+    );
+    let items = picker
+        .rows
+        .iter()
+        .enumerate()
+        .skip(offset)
+        .take(rows.height.into())
+        .map(|(index, entry)| {
+            let selected = picker.selected == index;
+            let color = if entry.state == "ok" { GREEN } else { YELLOW };
+            ListItem::new(Line::from(vec![
+                Span::raw(if selected { " ▌ " } else { "   " }),
+                Span::styled(&entry.location.project, Style::default().fg(INK).bold()),
+                Span::styled(format!("   {}   ", entry.state), Style::default().fg(color)),
+                Span::styled(
+                    entry.location.checkout.display().to_string(),
+                    Style::default().fg(MUTED),
+                ),
+            ]))
+            .style(if selected {
+                Style::default().bg(SURFACE)
+            } else {
+                Style::default()
+            })
+        });
+    frame.render_widget(List::new(items), rows);
+    if area.height > 1 {
+        frame.render_widget(
+            Line::styled(
+                " ↑↓ choose   enter or click open   r reload   esc back   q quit",
+                Style::default().fg(BLUE),
+            ),
+            Rect::new(area.x, area.bottom() - 1, area.width, 1),
+        );
+    }
+}
 
 pub fn draw(frame: &mut Frame, app: &mut App, agent: Option<AgentKind>) {
     if let Some(panel) = &app.panel {
@@ -82,18 +182,14 @@ fn draw_issue_screen(frame: &mut Frame, app: &mut App, agent: Option<AgentKind>)
         ""
     };
     frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled(
-                " ◈ BEAD ",
-                Style::default().fg(MAUVE).add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                issue_id.to_owned(),
-                Style::default().fg(INK).add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(loading, Style::default().fg(BLUE)),
-            refresh_mode(app),
-        ]))
+        Paragraph::new(header(
+            app,
+            Line::from(vec![
+                Span::styled(" ◈ BEAD ", Style::default().fg(MAUVE).bold()),
+                Span::styled(issue_id.to_owned(), Style::default().fg(INK).bold()),
+                Span::styled(loading, Style::default().fg(BLUE)),
+            ]),
+        ))
         .block(
             Block::default()
                 .borders(Borders::BOTTOM)
@@ -306,17 +402,6 @@ fn draw_update_overlay(
     );
 }
 
-fn refresh_mode(app: &App) -> Span<'static> {
-    Span::styled(
-        if app.polling_only {
-            " · Vega · polling only"
-        } else {
-            ""
-        },
-        Style::default().fg(MUTED),
-    )
-}
-
 fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
     let count = format!(
         " {}/{} issue{} · {} · {}{} ",
@@ -340,7 +425,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
             ""
         }
     );
-    let title = Line::from(vec![
+    let mut spans = vec![
         Span::styled(
             " ◈ ",
             Style::default().fg(MAUVE).add_modifier(Modifier::BOLD),
@@ -351,8 +436,14 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
         ),
         Span::styled("  task browser", Style::default().fg(MUTED)),
         Span::styled(count, Style::default().fg(BLUE)),
-        refresh_mode(app),
-    ]);
+    ];
+    if app.project.is_some() && !app.applied_filters.is_empty() {
+        spans.push(Span::styled(
+            app.applied_filters.join(" "),
+            Style::default().fg(YELLOW),
+        ));
+    }
+    let title = header(app, Line::from(spans));
     frame.render_widget(
         Paragraph::new(title).block(
             Block::default()
@@ -361,7 +452,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
         ),
         area,
     );
-    if !app.applied_filters.is_empty() && area.height >= 3 {
+    if app.project.is_none() && !app.applied_filters.is_empty() && area.height >= 3 {
         let mut summary = Rect::new(area.x, area.y + 1, area.width, 1);
         if let UpdateState::Available(notice) = app.updates.state() {
             let text = if area.width < 36 {
@@ -851,6 +942,13 @@ pub fn click_target(
         Constraint::Length(2),
     ])
     .split(area);
+    if app.project.is_some()
+        && row == area.y
+        && area.width >= PROJECT_KEY.len() as u16
+        && (area.x..area.x + PROJECT_KEY.len() as u16).contains(&column)
+    {
+        return Some(ClickTarget::Key(KeyCode::Char('p')));
+    }
     let position = Position::new(column, row);
     let (_, footer) = footer_areas(page[2]);
     if footer.contains(position) {

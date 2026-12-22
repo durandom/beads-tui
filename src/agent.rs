@@ -45,10 +45,8 @@ pub struct AgentSelection {
 }
 
 impl AgentSelection {
-    pub fn load() -> Self {
-        if !crate::bd::Route::configured()
-            .is_ok_and(|route| route.opted_in(env::var_os("BTUI_LAUNCHER").as_deref()))
-        {
+    pub fn load(route: &crate::bd::Route) -> Self {
+        if !route.opted_in(env::var_os("BTUI_LAUNCHER").as_deref()) {
             // No executable discovery, config reads or persistent selection.
             return Self::from_parts(Vec::new(), None);
         }

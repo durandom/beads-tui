@@ -1,5 +1,15 @@
 # Architecture
 
+## Vega project lifetime
+
+On the [Vega route](vega.md#switch-projects), `app::projects::Browser` owns
+the active `App`. A separate picker worker reads the Vega registry and
+resolves the starting Git common directory. Each visit creates its own
+`CliSource`, optional readers, loaders and reply channels bound to the
+registered checkout. Dropping the app cancels Vega reads and discards
+the channels. Only a navigation bookmark keyed by project and checkout
+survives. The process working directory stays unchanged.
+
 ## Current implementation
 
 `btui` is a single Rust process with six small boundaries:
