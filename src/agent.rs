@@ -46,6 +46,12 @@ pub struct AgentSelection {
 
 impl AgentSelection {
     pub fn load() -> Self {
+        if !crate::bd::Route::configured()
+            .is_ok_and(|route| route.opted_in(env::var_os("BTUI_LAUNCHER").as_deref()))
+        {
+            // No executable discovery, config reads or persistent selection.
+            return Self::from_parts(Vec::new(), None);
+        }
         let available = detect_available(env::var_os("PATH").as_deref());
         let config_path = config_path(
             env::var_os("XDG_CONFIG_HOME").as_deref(),

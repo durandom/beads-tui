@@ -49,10 +49,13 @@ impl UpdateChecker {
 
     pub fn start() -> Self {
         let mut checker = Self::disabled();
-        if enabled(
-            &checker.installed,
-            std::env::var_os("BTUI_UPDATE_CHECK").as_deref(),
-        ) {
+        if crate::bd::Route::configured().is_ok_and(|route| {
+            enabled(
+                route,
+                &checker.installed,
+                std::env::var_os("BTUI_UPDATE_CHECK").as_deref(),
+            )
+        }) {
             checker.state = UpdateState::UpToDate;
             checker.recheck();
         }
@@ -129,8 +132,8 @@ impl UpdateChecker {
     }
 }
 
-fn enabled(installed: &str, setting: Option<&std::ffi::OsStr>) -> bool {
-    setting != Some(std::ffi::OsStr::new("0"))
+fn enabled(route: &crate::bd::Route, installed: &str, setting: Option<&std::ffi::OsStr>) -> bool {
+    route.opted_in(setting)
         && Version::parse(installed).is_ok_and(|v| v.pre.is_empty() && v.build.is_empty())
 }
 
@@ -250,12 +253,15 @@ mod tests {
     }
 
     #[test]
-    fn opt_out_and_development_builds_disable_network() {
+    fn only_direct_opt_in_stable_builds_check_for_updates() {
+        use crate::bd::Route;
+        let opt_in = Some(std::ffi::OsStr::new("1"));
         for installed in ["1.0.0-dev", "1.0.0+local", "invalid"] {
-            assert!(!enabled(installed, None));
+            assert!(!enabled(&Route::Direct, installed, opt_in));
         }
-        assert!(!enabled("1.0.0", Some(std::ffi::OsStr::new("0"))));
-        assert!(enabled("1.0.0", None));
+        assert!(!enabled(&Route::Direct, "1.0.0", None));
+        assert!(!enabled(&Route::Vega("repo".into()), "1.0.0", opt_in));
+        assert!(enabled(&Route::Direct, "1.0.0", opt_in));
         let mut checker = UpdateChecker::disabled();
         assert!(!checker.recheck());
         checker.poll();

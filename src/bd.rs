@@ -365,6 +365,11 @@ impl Route {
             .map_err(|e| io::Error::new(e.kind(), e.to_string()))
     }
 
+    /// Only a direct bd session can opt back into upstream integrations.
+    pub(crate) fn opted_in(&self, setting: Option<&OsStr>) -> bool {
+        matches!(self, Self::Direct) && setting == Some(OsStr::new("1"))
+    }
+
     fn command(&self) -> Command {
         match self {
             Self::Direct => without_migration_consent("bd"),
@@ -1585,6 +1590,15 @@ mod tests {
     }
 
     #[test]
+    fn upstream_integrations_require_direct_route_and_explicit_opt_in() {
+        for setting in [None, Some("0"), Some("true"), Some("1")] {
+            let value = setting.map(OsStr::new);
+            assert_eq!(Route::Direct.opted_in(value), setting == Some("1"));
+            assert!(!Route::Vega("checkout".into()).opted_in(value));
+        }
+    }
+
+    #[test]
     fn route_is_explicit_and_never_treats_the_checkout_as_shell_text() {
         assert_eq!(Route::parse(None).unwrap(), Route::Direct);
         assert_eq!(Route::parse(Some("bd".as_ref())).unwrap(), Route::Direct);
@@ -1626,6 +1640,7 @@ mod tests {
             fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
             for (name, body) in [
                 ("bd", ": > fallback; exit 1"),
+                ("codex", ": > fallback; exit 1"),
                 (
                     "vega",
                     r#"test "$1 $2 $3 $4" = 'bd run -- -C'
@@ -1645,6 +1660,7 @@ exit 1"#,
                 .env_clear()
                 .env("BTUI_ROUTE_FIXTURE", "1")
                 .env("BTUI_BD", "vega")
+                .env("BTUI_LAUNCHER", "1")
                 .env("PATH", &root)
                 .output().unwrap();
             let fallback = root.join("fallback").exists();
@@ -1656,6 +1672,7 @@ exit 1"#,
             );
             return;
         }
+        assert_eq!(crate::agent::AgentSelection::load().available_count(), 0);
         assert!(EventMonitor::start().unwrap().is_none());
         let err = list(ListOptions::default()).unwrap_err();
         assert!(err.to_string().contains("refused list"));

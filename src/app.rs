@@ -2185,7 +2185,7 @@ mod tests {
                 terminal.draw(|frame| ui::draw(frame, app, agent)).unwrap();
                 let buf = terminal.backend().buffer();
                 let footer: String = (0..width).map(|x| buf[(x, 29)].symbol()).collect();
-                assert!(footer.contains(&format!("w {name}")));
+                assert_eq!(footer.contains(&format!("w {name}")), agent.is_some());
                 for (key, label) in [
                     ('f', "f filters"),
                     ('y', "y why"),
@@ -2197,6 +2197,10 @@ mod tests {
                     ('q', "q quit"),
                     ('u', "u info"),
                 ] {
+                    if agent.is_none() && matches!(key, 'a' | 'w') {
+                        assert!(!footer.contains(label));
+                        continue;
+                    }
                     let x = footer.find(label).unwrap() as u16;
                     for col in x..x + label.len() as u16 {
                         assert_eq!(
