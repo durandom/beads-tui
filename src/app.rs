@@ -1,3 +1,4 @@
+pub(crate) mod edit;
 mod optional;
 pub mod projects;
 pub use optional::{Content, Panel};
@@ -303,6 +304,7 @@ pub struct App {
     optional: Option<optional::Optional>,
     blocking: optional::Blocking,
     pub panel: Option<Panel>,
+    pub(crate) editor: Option<edit::Editor>,
     back: Vec<optional::Back>,
     list_valid: bool,
     pub updates: crate::update::UpdateChecker,
@@ -387,6 +389,7 @@ impl App {
             optional: None,
             blocking: Default::default(),
             panel: None,
+            editor: None,
             back: vec![],
             list_valid: false,
             updates: crate::update::UpdateChecker::disabled(),
@@ -444,6 +447,7 @@ impl App {
     }
 
     pub fn poll(&mut self) {
+        self.poll_edit();
         self.updates.poll();
         self.poll_optional();
         self.poll_work_launches();

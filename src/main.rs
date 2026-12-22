@@ -11,8 +11,8 @@ use beads_tui::{
 use ratatui::{
     crossterm::{
         event::{
-            self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind,
-            MouseButton, MouseEventKind,
+            self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste,
+            EnableMouseCapture, Event, KeyCode, KeyEventKind, MouseButton, MouseEventKind,
         },
         execute,
     },
@@ -22,12 +22,16 @@ use ratatui::{
 fn main() -> Result<()> {
     let route = beads_tui::bd::Route::configured()?;
     let mut terminal = ratatui::init();
-    if let Err(error) = execute!(std::io::stdout(), EnableMouseCapture) {
+    if let Err(error) = execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste) {
         ratatui::restore();
         return Err(error.into());
     }
     let result = run(&mut terminal, route);
-    let mouse_result = execute!(std::io::stdout(), DisableMouseCapture);
+    let mouse_result = execute!(
+        std::io::stdout(),
+        DisableBracketedPaste,
+        DisableMouseCapture
+    );
     ratatui::restore();
     result?;
     mouse_result?;
@@ -101,7 +105,26 @@ fn run(terminal: &mut ratatui::DefaultTerminal, route: beads_tui::bd::Route) -> 
         }
 
         let input = event::read()?;
+        if app.editing() {
+            last_click = None;
+            if app.edit_input(input) {
+                return Ok(());
+            }
+            continue;
+        }
         let (code, from_mouse) = match input {
+            Event::Paste(value) => {
+                if let Some(panel) = &mut app.panel {
+                    if let beads_tui::app::Content::Filters { input, .. } = &mut panel.content {
+                        input.extend(value.chars().filter(|c| !c.is_control()));
+                    }
+                } else if app.filtering && !app.update_info_open {
+                    for c in value.chars().filter(|c| !c.is_control()) {
+                        app.push_filter(c);
+                    }
+                }
+                continue;
+            }
             Event::Mouse(_) if app.panel.is_some() => continue,
             Event::Mouse(mouse) => {
                 let size = terminal.size()?;
@@ -266,6 +289,7 @@ fn run(terminal: &mut ratatui::DefaultTerminal, route: beads_tui::bd::Route) -> 
                 KeyCode::BackTab => app.select_previous_relationship(),
                 KeyCode::Enter => app.open_selected_relationship(),
                 KeyCode::Char('r') => app.reload_issue(),
+                KeyCode::Char(key @ ('c' | 'd' | '+' | '-')) => app.begin_edit(key),
                 KeyCode::Char('w') => {
                     start_work(app, terminal, &launcher, agents.selected(), false)?
                 }
@@ -416,15 +440,19 @@ fn launch_foreground(
 ) -> Result<LaunchReport> {
     while_terminal_suspended(
         || {
-            execute!(std::io::stdout(), DisableMouseCapture)
-                .context("could not release mouse capture before starting the agent")?;
+            execute!(
+                std::io::stdout(),
+                DisableBracketedPaste,
+                DisableMouseCapture
+            )
+            .context("could not release mouse capture before starting the agent")?;
             ratatui::restore();
             Ok(())
         },
         || launcher.launch_foreground(request, agent),
         || {
             *terminal = ratatui::init();
-            execute!(std::io::stdout(), EnableMouseCapture)
+            execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste)
                 .context("could not restore mouse capture after the agent exited")?;
             Ok(())
         },

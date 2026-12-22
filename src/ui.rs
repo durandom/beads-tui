@@ -124,6 +124,14 @@ pub fn draw_projects(frame: &mut Frame, picker: &Picker) {
 }
 
 pub fn draw(frame: &mut Frame, app: &mut App, agent: Option<AgentKind>) {
+    if let Some(editor) = &mut app.editor {
+        draw_editor(
+            frame,
+            editor,
+            app.project.as_ref().expect("registered checkout"),
+        );
+        return;
+    }
     if let Some(panel) = &app.panel {
         draw_panel(frame, panel);
         return;
@@ -144,6 +152,98 @@ pub fn draw(frame: &mut Frame, app: &mut App, agent: Option<AgentKind>) {
             &mut app.update_info_scroll,
         );
     }
+}
+
+fn draw_editor(
+    frame: &mut Frame,
+    editor: &mut crate::app::edit::Editor,
+    location: &crate::bd::registry::Location,
+) {
+    use crate::{
+        app::edit::Step,
+        bd::write::{Action, Outcome},
+    };
+    let [title, body, notice, help] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Fill(1),
+        Constraint::Length(2),
+        Constraint::Length(1),
+    ])
+    .areas(frame.area());
+    let action = match editor.draft.action {
+        Action::Comment => "Add comment",
+        Action::Answer => "Answer as Slayer via Vega",
+        Action::Add => "Add label",
+        Action::Remove => "Remove label",
+    };
+    let issue = &editor.draft.issue;
+    frame.render_widget(
+        Line::styled(format!(" {action}"), Style::default().fg(MAUVE).bold()),
+        title,
+    );
+    let mut lines = vec![
+        Line::from(location.project.clone()),
+        Line::styled(
+            location.checkout.display().to_string(),
+            Style::default().fg(MUTED),
+        ),
+        Line::from(format!("{} · {}", issue.id, issue.title)),
+        Line::default(),
+        Line::styled(editor.draft.text.clone(), Style::default().fg(BLUE).bold()),
+    ];
+    if matches!(editor.step, Step::Input) {
+        lines.last_mut().unwrap().spans.push(Span::raw("▏"));
+    }
+    let text = Paragraph::new(Text::from(lines)).wrap(Wrap { trim: false });
+    let max = text
+        .line_count(body.width)
+        .saturating_sub(body.height.into())
+        .min(u16::MAX as usize) as u16;
+    editor.scroll = if matches!(editor.step, Step::Input) {
+        max
+    } else {
+        editor.scroll.min(max)
+    };
+    editor.at_end = editor.scroll == max && body.width >= 24 && body.height > 0;
+    frame.render_widget(text.scroll((editor.scroll, 0)), body);
+    let (message, color, keys) = match &editor.step {
+        Step::Input => (editor.error.unwrap_or(""), RED, "Enter review · Esc cancel"),
+        Step::Review if !editor.at_end => (
+            "Read to the end or enlarge the window",
+            YELLOW,
+            "↑↓ scroll · Esc cancel",
+        ),
+        Step::Review => (
+            "Send this change?",
+            YELLOW,
+            "y send · Backspace edit · Esc cancel",
+        ),
+        Step::Working(_) => ("Checking bead…", BLUE, "Please wait"),
+        Step::Result(Outcome::Saved) => ("Saved · verified on bead", GREEN, "Esc return"),
+        Step::Result(Outcome::Skipped(reason)) => (*reason, YELLOW, "Esc return"),
+        Step::Result(Outcome::Uncertain(None)) => (
+            "Write uncertain · cannot read bead. Check before retrying.",
+            RED,
+            "r check only · q quit",
+        ),
+        Step::Result(Outcome::Uncertain(Some(true))) => (
+            "Write uncertain · change visible. Avoid sending twice.",
+            YELLOW,
+            "r check only · Esc return",
+        ),
+        Step::Result(Outcome::Uncertain(Some(false))) => (
+            "Write uncertain · change not visible yet. Check before retrying.",
+            YELLOW,
+            "r check only · Esc return",
+        ),
+    };
+    frame.render_widget(
+        Paragraph::new(message)
+            .style(Style::default().fg(color).bold())
+            .wrap(Wrap { trim: true }),
+        notice,
+    );
+    frame.render_widget(Line::styled(keys, Style::default().fg(INK)), help);
 }
 
 fn draw_browser_screen(frame: &mut Frame, app: &mut App, agent: Option<AgentKind>) {
@@ -188,6 +288,7 @@ fn draw_issue_screen(frame: &mut Frame, app: &mut App, agent: Option<AgentKind>)
                 Span::styled(" ◈ BEAD ", Style::default().fg(MAUVE).bold()),
                 Span::styled(issue_id.to_owned(), Style::default().fg(INK).bold()),
                 Span::styled(loading, Style::default().fg(BLUE)),
+                Span::styled(format!("  {}", app.edit_hint()), Style::default().fg(BLUE)),
             ]),
         ))
         .block(
