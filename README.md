@@ -1,8 +1,13 @@
+> **Vega fork** · [Build and configure the fork](docs/vega.md) and run
+> `BTUI_BD=vega btui` in a provisioned checkout. The release badges, archives
+> and launcher examples below refer to upstream. Agent launches and update
+> checks default off and stay off on the Vega route.
+
 <div align="center">
 
 # btui
 
-### Browse Beads at speed. Start an agent with one key.
+### Browse Beads at speed.
 
 A fast, human-friendly terminal interface for exploring [Beads](https://github.com/gastownhall/beads) issues and turning ready work into isolated agent sessions.
 
@@ -27,6 +32,8 @@ A fast, human-friendly terminal interface for exploring [Beads](https://github.c
 `btui` stays deliberately small: it invokes the installed `bd` CLI with `--readonly`, consumes supported JSON output, and never becomes a second task database.
 
 ## Install
+
+For Vega, use the [fork install instructions](docs/vega.md#build-and-run). The following methods install upstream.
 
 ### Prebuilt Linux binary
 
@@ -104,6 +111,8 @@ filters. Local search still applies immediately to the resulting rows.
 
 ## From bead to work session
 
+This upstream workflow requires direct mode and `BTUI_LAUNCHER=1` in the fork. Vega delegates launches to the UAC.
+
 ```text
 select a ready bead ── w ──> validate eligibility ──> launch selected agent
                                                    ├─ Herdr: isolated worktree
@@ -167,7 +176,7 @@ stdout and stderr diagnostics.
 
 ## Update checks
 
-Stable builds check the latest [GitHub release](https://github.com/AndreasDellrud/beads-tui/releases/latest) once at startup, in the background. A small notice appears when a newer stable version is available. Press `u` for versions, the release link, manual installation guidance, or check diagnostics. Inside the overlay, `r` rechecks after a 15-minute cooldown; arrows, page keys, and the mouse wheel scroll.
+With direct mode and `BTUI_UPDATE_CHECK=1`, stable builds check the latest [GitHub release](https://github.com/AndreasDellrud/beads-tui/releases/latest) once at startup, in the background. A small notice appears when a newer stable version is available. Press `u` for versions, the release link, manual installation guidance, or check diagnostics. Inside the overlay, `r` rechecks after a 15-minute cooldown; arrows, page keys, and the mouse wheel scroll.
 
 Set `BTUI_UPDATE_CHECK=0` before starting `btui` to disable all update requests. Prerelease and build-metadata versions also disable checks automatically. There are no periodic checks or persistent cache, and `btui` never downloads or installs updates. See [update behavior and manual instructions](docs/updates.md) for network limits and installation paths.
 

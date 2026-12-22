@@ -92,6 +92,7 @@ fn draw_issue_screen(frame: &mut Frame, app: &mut App, agent: Option<AgentKind>)
                 Style::default().fg(INK).add_modifier(Modifier::BOLD),
             ),
             Span::styled(loading, Style::default().fg(BLUE)),
+            refresh_mode(app),
         ]))
         .block(
             Block::default()
@@ -213,9 +214,12 @@ fn update_text(state: &UpdateState, cooldown: std::time::Duration) -> Text<'stat
         env!("CARGO_PKG_VERSION")
     ))];
     match state {
-        UpdateState::Disabled => lines.push(Line::from(
-            "Checks disabled: BTUI_UPDATE_CHECK=0 or this is a prerelease/development build.",
-        )),
+        UpdateState::Disabled => {
+            lines.push(Line::from(
+                "Checks disabled. See docs/vega.md for fork upgrades.",
+            ));
+            return Text::from(lines);
+        }
         UpdateState::Checking => {
             lines.push(Line::from("Checking GitHub for the latest stable release…"))
         }
@@ -292,10 +296,25 @@ fn draw_update_overlay(
     *scroll = (*scroll).min(max_scroll);
     frame.render_widget(paragraph.scroll((*scroll, 0)), content);
     frame.render_widget(
-        Paragraph::new("u/esc close · r recheck · ↑/↓ scroll · q quit")
-            .style(Style::default().fg(MUTED)),
+        Paragraph::new(if matches!(state, UpdateState::Disabled) {
+            "u/esc close · q quit"
+        } else {
+            "u/esc close · r recheck · ↑/↓ scroll · q quit"
+        })
+        .style(Style::default().fg(MUTED)),
         help,
     );
+}
+
+fn refresh_mode(app: &App) -> Span<'static> {
+    Span::styled(
+        if app.polling_only {
+            " · Vega · polling only"
+        } else {
+            ""
+        },
+        Style::default().fg(MUTED),
+    )
 }
 
 fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
@@ -332,6 +351,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
         ),
         Span::styled("  task browser", Style::default().fg(MUTED)),
         Span::styled(count, Style::default().fg(BLUE)),
+        refresh_mode(app),
     ]);
     frame.render_widget(
         Paragraph::new(title).block(
@@ -751,11 +771,6 @@ fn controls(
             full.to_owned()
         }
     };
-    let agent = match agent {
-        Some(AgentKind::Claude) if compact => "Claude",
-        Some(kind) => kind.display_name(),
-        None => "no agent",
-    };
     let mut controls = match screen {
         Screen::Browser => vec![
             (label("enter details", "enter"), KeyCode::Enter),
@@ -778,15 +793,25 @@ fn controls(
         ("y why".into(), KeyCode::Char('y')),
         ("t tree".into(), KeyCode::Char('t')),
         (label("h history", "h hist"), KeyCode::Char('h')),
-        (
-            if compact {
-                format!("w {agent}")
-            } else {
-                format!("w start {agent}")
-            },
-            KeyCode::Char('w'),
-        ),
-        (label("a/A agent", "a/A"), KeyCode::Char('a')),
+    ]);
+    if let Some(kind) = agent {
+        let agent = match kind {
+            AgentKind::Claude if compact => "Claude",
+            _ => kind.display_name(),
+        };
+        controls.extend([
+            (
+                if compact {
+                    format!("w {agent}")
+                } else {
+                    format!("w start {agent}")
+                },
+                KeyCode::Char('w'),
+            ),
+            (label("a/A agent", "a/A"), KeyCode::Char('a')),
+        ]);
+    }
+    controls.extend([
         (label("r refresh", "r load"), KeyCode::Char('r')),
         ("q quit".into(), KeyCode::Char('q')),
         (label("u updates", "u info"), KeyCode::Char('u')),
@@ -1056,7 +1081,10 @@ mod tests {
             let text = rendered_updates(&state, 100, 30, &mut 0);
             assert!(text.contains(expected), "missing {expected}");
             assert!(text.contains("Installed:"));
-            assert!(text.contains("Update manually"));
+            assert_eq!(
+                text.contains("Update manually"),
+                state != UpdateState::Disabled
+            );
             assert!(text.contains("u/esc close"));
             assert!(!text.contains("press i"));
         }
@@ -1129,11 +1157,16 @@ mod tests {
                 .to_string()
                 .contains("w start Claude Code")
         );
-        assert!(
-            keybindings(Screen::Browser, None, 200)
-                .to_string()
-                .contains("w start no agent")
-        );
+        for screen in [Screen::Browser, Screen::Issue] {
+            for width in [100, 200] {
+                assert!(
+                    controls(screen, None, width)
+                        .0
+                        .iter()
+                        .all(|(_, key)| !matches!(key, KeyCode::Char('w' | 'a')))
+                );
+            }
+        }
         assert!(
             keybindings(Screen::Issue, Some(AgentKind::Codex), 200)
                 .to_string()

@@ -20,6 +20,7 @@ use ratatui::{
 };
 
 fn main() -> Result<()> {
+    beads_tui::bd::Route::configured()?;
     let mut terminal = ratatui::init();
     if let Err(error) = execute!(std::io::stdout(), EnableMouseCapture) {
         ratatui::restore();
@@ -313,7 +314,7 @@ fn start_work(
 ) -> Result<()> {
     app.clear_work_success();
     let Some(agent) = agent else {
-        app.report_work_error("no supported agent found; install `codex` or `claude`");
+        app.report_work_error("Agent launcher disabled or unavailable. In Vega, ask the UAC.");
         return Ok(());
     };
     let Some(issue) = app.work_issue().cloned() else {
@@ -397,7 +398,9 @@ fn shift_agent(app: &mut App, agents: &mut AgentSelection, forward: bool) {
         Ok(Some(agent)) => {
             app.report_work_started(format!("Default agent: {}", agent.display_name()), None)
         }
-        Ok(None) => app.report_work_error("no supported agent found; install `codex` or `claude`"),
+        Ok(None) => {
+            app.report_work_error("Agent launcher disabled or unavailable. In Vega, ask the UAC.")
+        }
         Err(error) => app.report_work_error(format!("could not save default agent: {error}")),
     }
 }

@@ -293,6 +293,7 @@ impl Drop for Prefetcher {
 }
 
 pub struct App {
+    pub(crate) polling_only: bool,
     optional: Option<optional::Optional>,
     blocking: optional::Blocking,
     pub panel: Option<Panel>,
@@ -363,6 +364,7 @@ impl App {
 
     fn with_source(source: Box<dyn IssueSource>) -> Self {
         let mut app = Self {
+            polling_only: false,
             optional: None,
             blocking: Default::default(),
             panel: None,
@@ -696,7 +698,10 @@ impl App {
     pub fn start_event_monitor(&mut self) {
         self.stop_event_monitor();
         match EventMonitor::start() {
-            Ok(monitor) => self.event_monitor = Some(monitor),
+            Ok(monitor) => {
+                self.polling_only = monitor.is_none();
+                self.event_monitor = monitor;
+            }
             Err(error) => self.event_refresh_error = Some(error.to_string()),
         }
     }
@@ -2180,7 +2185,7 @@ mod tests {
                 terminal.draw(|frame| ui::draw(frame, app, agent)).unwrap();
                 let buf = terminal.backend().buffer();
                 let footer: String = (0..width).map(|x| buf[(x, 29)].symbol()).collect();
-                assert!(footer.contains(&format!("w {name}")));
+                assert_eq!(footer.contains(&format!("w {name}")), agent.is_some());
                 for (key, label) in [
                     ('f', "f filters"),
                     ('y', "y why"),
@@ -2192,6 +2197,10 @@ mod tests {
                     ('q', "q quit"),
                     ('u', "u info"),
                 ] {
+                    if agent.is_none() && matches!(key, 'a' | 'w') {
+                        assert!(!footer.contains(label));
+                        continue;
+                    }
                     let x = footer.find(label).unwrap() as u16;
                     for col in x..x + label.len() as u16 {
                         assert_eq!(

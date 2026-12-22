@@ -2,7 +2,7 @@
 
 ## Check behavior
 
-A stable installed version makes one unauthenticated HTTPS request to GitHub's latest-release API for `AndreasDellrud/beads-tui` when `App::load` starts. The request runs off the UI thread. Only a newer stable semantic version produces a notice; equal or older releases leave browsing unchanged. Prerelease releases are ineligible. An installed version containing a prerelease suffix or build metadata disables checks, so development builds are not compared against stable releases.
+The [Vega fork](vega.md) disables checks by default. Only direct mode with `BTUI_UPDATE_CHECK=1` enables them. When enabled, a stable installed version makes one unauthenticated HTTPS request to GitHub's latest-release API for `AndreasDellrud/beads-tui` when `App::load` starts. The request runs off the UI thread. Only a newer stable semantic version produces a notice; equal or older releases leave browsing unchanged. Prerelease releases are ineligible. An installed version containing a prerelease suffix or build metadata disables checks, so development builds are not compared against stable releases.
 
 Set `BTUI_UPDATE_CHECK=0` in the environment before starting `btui` to disable requests, including manual rechecks. The setting is inherited by the process; changing it requires restarting `btui`.
 

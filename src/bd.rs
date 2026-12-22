@@ -3,7 +3,7 @@ pub mod history;
 pub(crate) mod optional;
 pub mod readiness;
 pub mod tree;
-use std::{io, process::Command};
+use std::{ffi::OsStr, io, path::PathBuf, process::Command, sync::OnceLock};
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Deserializer};
@@ -336,8 +336,54 @@ trait CommandRunner {
 
 struct ProcessRunner;
 
-fn readonly_command() -> Command {
-    without_migration_consent("bd")
+/// One route for every worker, including prefetches and optional reads.
+/// Capture the checkout before the first worker starts. Never parse shell text.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Route {
+    Direct,
+    Vega(PathBuf),
+}
+
+impl Route {
+    fn parse(value: Option<&OsStr>) -> io::Result<Self> {
+        match value {
+            None => Ok(Self::Direct),
+            Some(v) if v == "bd" => Ok(Self::Direct),
+            Some(v) if v == "vega" => Ok(Self::Vega(std::env::current_dir()?)),
+            _ => Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "BTUI_BD must be bd or vega",
+            )),
+        }
+    }
+
+    pub fn configured() -> io::Result<&'static Self> {
+        static ROUTE: OnceLock<io::Result<Route>> = OnceLock::new();
+        ROUTE
+            .get_or_init(|| Self::parse(std::env::var_os("BTUI_BD").as_deref()))
+            .as_ref()
+            .map_err(|e| io::Error::new(e.kind(), e.to_string()))
+    }
+
+    /// Only a direct bd session can opt back into upstream integrations.
+    pub(crate) fn opted_in(&self, setting: Option<&OsStr>) -> bool {
+        matches!(self, Self::Direct) && setting == Some(OsStr::new("1"))
+    }
+
+    fn command(&self) -> Command {
+        match self {
+            Self::Direct => without_migration_consent("bd"),
+            Self::Vega(checkout) => {
+                let mut cmd = without_migration_consent("vega");
+                cmd.args(["bd", "run", "--", "-C"]).arg(checkout);
+                cmd
+            }
+        }
+    }
+}
+
+fn readonly_command() -> io::Result<Command> {
+    Ok(Route::configured()?.command())
 }
 
 pub(crate) fn without_migration_consent(program: &str) -> Command {
@@ -354,7 +400,7 @@ pub(crate) fn without_migration_consent(program: &str) -> Command {
 
 impl CommandRunner for ProcessRunner {
     fn run(&self, arguments: &[&str]) -> io::Result<CommandResult> {
-        let output = readonly_command().args(arguments).output()?;
+        let output = readonly_command()?.args(arguments).output()?;
         Ok(CommandResult {
             success: output.status.success(),
             stdout: output.stdout,
@@ -366,7 +412,7 @@ impl CommandRunner for ProcessRunner {
 fn run(runner: &impl CommandRunner, arguments: &[&str]) -> Result<Vec<u8>> {
     let output = runner
         .run(arguments)
-        .context("could not start bd; install Beads and ensure `bd` is on PATH")?;
+        .context("could not start bd reader; check BTUI_BD and the selected program on PATH")?;
 
     checked_output(output)
 }
@@ -581,8 +627,13 @@ impl EventMonitor {
 }
 
 impl EventMonitor {
-    pub fn start() -> Result<Self> {
-        Self::spawn(event_command, EVENT_RETRY)
+    pub fn start() -> Result<Option<Self>> {
+        // Vega central buffers output and bounds command lifetimes. Do not
+        // start an endless follower or try a direct bd when it times out.
+        match Route::configured()? {
+            Route::Vega(_) => Ok(None),
+            Route::Direct => Self::spawn(event_command, EVENT_RETRY).map(Some),
+        }
     }
 
     fn spawn(
@@ -702,7 +753,7 @@ impl Drop for EventMonitor {
 }
 
 fn event_command(cursor: u64) -> Command {
-    let mut command = readonly_command();
+    let mut command = Route::Direct.command();
     command.args([
         "--readonly",
         "events",
@@ -1539,8 +1590,108 @@ mod tests {
     }
 
     #[test]
+    fn upstream_integrations_require_direct_route_and_explicit_opt_in() {
+        for setting in [None, Some("0"), Some("true"), Some("1")] {
+            let value = setting.map(OsStr::new);
+            assert_eq!(Route::Direct.opted_in(value), setting == Some("1"));
+            assert!(!Route::Vega("checkout".into()).opted_in(value));
+        }
+    }
+
+    #[test]
+    fn route_is_explicit_and_never_treats_the_checkout_as_shell_text() {
+        assert_eq!(Route::parse(None).unwrap(), Route::Direct);
+        assert_eq!(Route::parse(Some("bd".as_ref())).unwrap(), Route::Direct);
+        assert_eq!(
+            Route::parse(Some("vega".as_ref())).unwrap(),
+            Route::Vega(std::env::current_dir().unwrap())
+        );
+        for invalid in ["", "vega bd", "VEGA", "bd; echo"] {
+            assert!(Route::parse(Some(invalid.as_ref())).is_err());
+        }
+        let mut command = Route::Vega("dir with spaces/$x".into()).command();
+        command.args(["--readonly", "version", "--json"]);
+        assert_eq!(command.get_program(), "vega");
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            [
+                "bd",
+                "run",
+                "--",
+                "-C",
+                "dir with spaces/$x",
+                "--readonly",
+                "version",
+                "--json"
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn vega_refusals_reach_regular_and_optional_reads_without_local_fallback() {
+        use std::{
+            fs,
+            os::unix::fs::{DirBuilderExt, PermissionsExt},
+            sync::Arc,
+        };
+        if std::env::var_os("BTUI_ROUTE_FIXTURE").is_none() {
+            let root = std::env::temp_dir().join(format!("btui route {}", std::process::id()));
+            fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+            for (name, body) in [
+                ("bd", ": > fallback; exit 1"),
+                ("codex", ": > fallback; exit 1"),
+                (
+                    "vega",
+                    r#"test "$1 $2 $3 $4" = 'bd run -- -C'
+test "$5" = "$PWD"
+test "$6" = --readonly
+echo "refused $7" >&2
+exit 1"#,
+                ),
+            ] {
+                let script = root.join(name);
+                fs::write(&script, format!("#!/bin/sh\nset -eu\n{body}\n")).unwrap();
+                fs::set_permissions(script, fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            let out = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "bd::tests::vega_refusals_reach_regular_and_optional_reads_without_local_fallback"])
+                .current_dir(&root)
+                .env_clear()
+                .env("BTUI_ROUTE_FIXTURE", "1")
+                .env("BTUI_BD", "vega")
+                .env("BTUI_LAUNCHER", "1")
+                .env("PATH", &root)
+                .output().unwrap();
+            let fallback = root.join("fallback").exists();
+            fs::remove_dir_all(root).unwrap();
+            assert!(!fallback);
+            assert!(
+                out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+                "{out:?}"
+            );
+            return;
+        }
+        assert_eq!(crate::agent::AgentSelection::load().available_count(), 0);
+        assert!(EventMonitor::start().unwrap().is_none());
+        let err = list(ListOptions::default()).unwrap_err();
+        assert!(err.to_string().contains("refused list"));
+        let owner = Arc::new(());
+        let reader = optional::Reader {
+            owner: Arc::downgrade(&owner),
+            request: Arc::downgrade(&owner),
+        };
+        let err = run(&reader, &["--readonly", "version", "--json"]).unwrap_err();
+        assert!(err.to_string().contains("refused version"));
+    }
+
+    #[test]
     fn readonly_commands_strip_migration_consent() {
-        for command in [readonly_command(), event_command(0)] {
+        for command in [
+            Route::Direct.command(),
+            Route::Vega("a b".into()).command(),
+            event_command(0),
+        ] {
             for key in [
                 "BD_ALLOW_MIGRATE",
                 "BD_ALLOW_REMOTE_MIGRATE",
