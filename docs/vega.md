@@ -64,6 +64,55 @@ The picker runs `vega bd status --json` in a worker on open and reload.
 It reads schema 1 or 2. Vega itself may probe registered clients for health.
 The direct bd route has no registry or project picker.
 
+## Work
+
+On the project owner's host, start `BTUI_BD=vega btui`. From the browser
+press `w` or click **w Work**. The project card stays above the list.
+The header shows the time since the last good Work read. The card's
+edit age only changes with time or a new edit.
+
+| Key | Action |
+| --- | --- |
+| `1` / `2` / `3` / `4` | Show Decisions, Ready, Active or Held in the owner's order. Tab cycles through them. |
+| Arrows, wheel, `j` / `k` | Select a ticket or scroll. Home and End reach the first and last list rows. |
+| `v` | Expand the card to read long text, the tracker ID, mode and dispatcher times. |
+| Enter | Open the selected Work ticket with intent, source, reasons, blockers, owner, branch and gate facts. Missing facts stay unknown. |
+| `b` | Open that bead if it is in the browser's loaded list. Use `d` there to answer a decision. |
+| `r` | Refresh the current Work read. |
+| Esc | Cancel a preview or go back one screen. Return to the browser or bead before switching projects with `p`. |
+
+For an epic or blocked bead outside the four lists, open it in the ordinary
+browser (including via a relationship) and press `w` on its detail screen.
+This opens its Work ticket directly.
+
+### Go, Hold and Clear
+
+Only the Slayer steers. On a steerable ticket, press `g` for Go, `h` for Hold
+or `c` for Clear. Go allows eligible work to be selected. Hold blocks starts
+and landing. Clear removes the target's steering labels. Check especially
+which Go actions would become effective again.
+
+Read the label changes, affected children, exclusions, blockers and running
+workers. Scroll to the end of long previews. Press `y` to confirm that
+preview or Escape to cancel. A changed revision or child set brings up a
+new preview and requires a new confirmation. For a pending or uncertain
+result, `r` only refreshes. An explicit `y` retries the same ID and may
+complete the write. A conflict requires a new preview.
+
+Work calls `vega api call steering.get` on the local vegad socket on open
+and every 15 seconds while visible. It refreshes the ticket after confirmation.
+The owner checks its claim, checkout and Beads health. Controls require
+a matching owner in Vega's `steering.toml`, an eligible ticket and a human
+session. Trackers and decisions cannot be steered. A failed read disables
+controls immediately. After 30 seconds without a good read the view is
+marked stale. Check the owner configuration and vegad, then press `r`.
+
+All steering goes through `steering.preview` and `steering.apply` on that
+socket. The owner journals the preview and verifies the result. btui never
+sets steering labels with bd, starts a daemon or contacts another host.
+The socket trusts local callers. Agents must never call `steering.apply`
+or change `steer:*` labels.
+
 ## Write from a bead
 
 In a human Vega session, press Enter to open a bead. The second header
