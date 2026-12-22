@@ -4,6 +4,9 @@
 
 Beads is efficient from the command line, but scanning several issues through repeated `bd list` and `bd show` calls asks people to mentally assemble context. `btui` provides a calm, information-dense browser for that exploration while retaining `bd` as the sole authority.
 
+The Vega fork also supports [confirmed human edits](vega.md#write-from-a-bead).
+The original direct-mode scope follows.
+
 ## First release
 
 The initial experience is a read-only task browser:
@@ -39,7 +42,7 @@ The next slice adds one deliberate control action without turning `btui` into an
 - restore terminal state and refresh Beads after a foreground session returns
 - reject closed, blocked, and deferred beads before starting and make launch failures visible and retryable
 
-`btui` still performs no Beads mutation itself. It does not pre-claim a task. Foreground branch creation remains the agent's responsibility; Herdr creates a branch as part of the isolated worktree operation so the checkout running `btui` is never switched. It never bypasses agent trust: confirmation remains an explicit user decision, and a live blocked or timed-out Herdr session is preserved rather than silently deleted. Executor-specific process control stays behind a task-to-session boundary so another adapter can be added without changing selection or lifecycle policy. The selected default belongs to `btui` and does not depend on Omarchy. Shell is deliberately excluded until it can satisfy the same prompt and lifecycle contract.
+The direct-mode launcher performs no Beads mutation itself. It does not pre-claim a task. Foreground branch creation remains the agent's responsibility; Herdr creates a branch as part of the isolated worktree operation so the checkout running `btui` is never switched. It never bypasses agent trust: confirmation remains an explicit user decision, and a live blocked or timed-out Herdr session is preserved rather than silently deleted. Executor-specific process control stays behind a task-to-session boundary so another adapter can be added without changing selection or lifecycle policy. The selected default belongs to `btui` and does not depend on Omarchy. Shell is deliberately excluded until it can satisfy the same prompt and lifecycle contract.
 
 ## Release discovery
 

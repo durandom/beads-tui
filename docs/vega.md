@@ -64,6 +64,43 @@ The picker runs `vega bd status --json` in a worker on open and reload.
 It reads schema 1 or 2. Vega itself may probe registered clients for health.
 The direct bd route has no registry or project picker.
 
+## Write from a bead
+
+In a human Vega session, press Enter to open a bead. The second header
+line shows its actions. Direct bd and agent sessions stay read-only.
+Any nonempty Vega shim marker (`CLAUDECODE`, `CODEX_THREAD_ID`,
+`PI_CODING_AGENT` or `AI_AGENT`) disables edits, even when inherited.
+
+| Key | Action |
+| --- | --- |
+| `c` | Add a comment under the usual bd identity. |
+| `d` | Answer an open `slayer-decision` as Slayer. This replaces `c` on those beads. |
+| `+` / `-` | Add or remove one ordinary label by name. |
+
+Trackers marked `uac-tracker` are read-only. Label names may contain
+letters, digits and `-_.:/` and cannot start with a dash. The editor
+reserves `steer:*`, `uac-tracker` and `slayer-decision`.
+
+Type or paste one line (up to 8192 UTF-8 bytes). Press Enter to review
+the project, checkout, bead, action and trimmed text. Use the arrows to
+read a long preview to the end. Backspace returns to editing, Escape
+cancels and `y` sends once. Keep secrets out of the text. It travels in
+command arguments and becomes part of the bead.
+
+- Comments and labels use `vega bd run -- -C <checkout>`. Answers use
+  `vega uac answer <id> <text>` in that checkout so Vega handles the
+  review hint and UAC notification. **Saved** verifies the bead change.
+  It cannot confirm delivery to a UAC.
+- btui checks the preview against a fresh bead before sending. If the
+  bead changed, review it again. The check and write are separate calls,
+  so another writer can still race them.
+- btui rereads the bead after sending. Each call has a 30-second limit.
+  A timeout, unclear receipt or failed verification shows **Write uncertain**.
+  Press `r` to check again. It only reads. If the read fails, keep checking
+  or quit with `q` and inspect the bead after reconnecting. Otherwise press
+  Escape to return. Check for late changes before starting a new edit.
+  btui never resends automatically.
+
 ## Routing and refresh
 
 - Unset `BTUI_BD` or `BTUI_BD=bd` uses upstream direct `bd` on PATH, including

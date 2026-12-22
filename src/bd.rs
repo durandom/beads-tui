@@ -4,6 +4,7 @@ pub(crate) mod optional;
 pub mod readiness;
 pub mod registry;
 pub mod tree;
+pub(crate) mod write;
 use std::{ffi::OsStr, io, path::PathBuf, process::Command, sync::Weak};
 
 use anyhow::{Context, Result, bail};
