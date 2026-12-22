@@ -32,15 +32,44 @@ BTUI_BD=vega btui
 
 To keep that route for subsequent sessions, export `BTUI_BD=vega` in the
 human shell profile. The header shows **Vega · polling only**. A missing
-marker is reason to check the executable and environment. Exit and restart
-after a route or checkout change.
+marker is reason to check the executable and environment. Restart to change
+`BTUI_BD`.
+
+## Switch projects
+
+On the Vega route, btui opens the registered project for the starting
+directory. Linked worktrees match by Git common directory. Starting outside
+a registered project opens the picker.
+
+1. Press `p` or click **p projects** in the list or issue header.
+2. Use the up and down arrows, `j` and `k`, or the wheel to select a row.
+   Press Enter or click a row to open it. Home and End reach the first and
+   last projects.
+3. Press Escape to return to the current project, `r` to reload the registry
+   or `q` to quit. Close other panels or finish typing a search before using
+   the keyboard shortcut.
+
+The picker shows each project's registered checkout and health. You can
+select an unhealthy row. If access fails, the error stays visible and
+`p` still works. A failed or empty registry leaves the picker available
+for a retry.
+
+Only the active checkout gets issue reads. Returning restores the list
+view, sort, search, server filters and selected ID if still visible.
+Selection is separate for each project and checkout and lasts until exit.
+Opening a project always reloads data. Old details, history, cached issues
+and late replies cannot populate the new view.
+
+The picker runs `vega bd status --json` in a worker on open and reload.
+It reads schema 1 or 2. Vega itself may probe registered clients for health.
+The direct bd route has no registry or project picker.
 
 ## Routing and refresh
 
 - Unset `BTUI_BD` or `BTUI_BD=bd` uses upstream direct `bd` on PATH, including
   its optional event follower. Other values besides `bd` and `vega` fail at startup.
-- `BTUI_BD=vega` captures the current directory and passes it as one argument to
-  `vega bd run -- -C <checkout> --readonly …` for every read, including the
+- `BTUI_BD=vega` passes the active checkout as one argument to
+  `vega bd run -- -C <checkout> --readonly …` for every issue read, including the
   version probe, background reads and relationship previews. No command string
   is evaluated. A failed Vega read never retries direct bd.
 - Before cutover, Vega uses the checkout's replicated database. After a

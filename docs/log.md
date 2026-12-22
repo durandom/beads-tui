@@ -2,6 +2,8 @@
 
 ## 2026-12-22
 
+- Added the [Vega project switcher](vega.md#switch-projects), registry behavior and navigation scope.
+
 - Documented the [Vega fork](vega.md), its read route, refresh policy and direct-mode opt-ins.
 
 ## 2026-12-15
