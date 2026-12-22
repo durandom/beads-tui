@@ -3,7 +3,7 @@ pub mod history;
 pub(crate) mod optional;
 pub mod readiness;
 pub mod tree;
-use std::{ffi::OsStr, io, path::PathBuf, process::Command, sync::OnceLock};
+use std::{ffi::OsStr, io, path::PathBuf, process::Command, sync::Weak};
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Deserializer};
@@ -179,35 +179,38 @@ pub trait IssueSource: Send + Sync + 'static {
     fn revision(&self) -> Result<String>;
 }
 
-pub struct CliSource;
+pub struct CliSource {
+    pub(crate) route: Route,
+    pub(crate) owner: Weak<()>,
+}
 
 impl IssueSource for CliSource {
     fn filtered(&self, options: ListOptions, filters: &[String]) -> Result<Vec<Issue>> {
-        filtered_with(&ProcessRunner, options, filters)
+        filtered_with(self, options, filters)
     }
     fn list(&self, options: ListOptions) -> Result<Vec<Issue>> {
-        list(options)
+        list_with(self, options)
     }
 
     fn show(&self, id: &str) -> Result<Issue> {
-        show(id)
+        show_with(self, id)
     }
 
     fn revision(&self) -> Result<String> {
-        revision()
+        revision_with(self)
     }
 }
 
 pub fn list(options: ListOptions) -> Result<Vec<Issue>> {
-    list_with(&ProcessRunner, options)
+    list_with(&Route::configured()?, options)
 }
 
 pub fn show(id: &str) -> Result<Issue> {
-    show_with(&ProcessRunner, id)
+    show_with(&Route::configured()?, id)
 }
 
 pub fn revision() -> Result<String> {
-    revision_with(&ProcessRunner)
+    revision_with(&Route::configured()?)
 }
 
 fn list_with(runner: &impl CommandRunner, options: ListOptions) -> Result<Vec<Issue>> {
@@ -334,11 +337,8 @@ trait CommandRunner {
     fn run(&self, arguments: &[&str]) -> io::Result<CommandResult>;
 }
 
-struct ProcessRunner;
-
-/// One route for every worker, including prefetches and optional reads.
-/// Capture the checkout before the first worker starts. Never parse shell text.
-#[derive(Debug, PartialEq, Eq)]
+/// Each reader owns its checkout. Switching never changes the process directory.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Route {
     Direct,
     Vega(PathBuf),
@@ -357,12 +357,8 @@ impl Route {
         }
     }
 
-    pub fn configured() -> io::Result<&'static Self> {
-        static ROUTE: OnceLock<io::Result<Route>> = OnceLock::new();
-        ROUTE
-            .get_or_init(|| Self::parse(std::env::var_os("BTUI_BD").as_deref()))
-            .as_ref()
-            .map_err(|e| io::Error::new(e.kind(), e.to_string()))
+    pub fn configured() -> io::Result<Self> {
+        Self::parse(std::env::var_os("BTUI_BD").as_deref())
     }
 
     /// Only a direct bd session can opt back into upstream integrations.
@@ -382,10 +378,6 @@ impl Route {
     }
 }
 
-fn readonly_command() -> io::Result<Command> {
-    Ok(Route::configured()?.command())
-}
-
 pub(crate) fn without_migration_consent(program: &str) -> Command {
     let mut command = Command::new(program);
     for key in [
@@ -398,9 +390,24 @@ pub(crate) fn without_migration_consent(program: &str) -> Command {
     command
 }
 
-impl CommandRunner for ProcessRunner {
+impl CommandRunner for CliSource {
     fn run(&self, arguments: &[&str]) -> io::Result<CommandResult> {
-        let output = readonly_command()?.args(arguments).output()?;
+        match self.route {
+            Route::Direct => self.route.run(arguments),
+            // Cancel pending and running Vega reads when their App is dropped.
+            Route::Vega(_) => optional::Reader {
+                route: self.route.clone(),
+                owner: self.owner.clone(),
+                request: self.owner.clone(),
+            }
+            .run(arguments),
+        }
+    }
+}
+
+impl CommandRunner for Route {
+    fn run(&self, arguments: &[&str]) -> io::Result<CommandResult> {
+        let output = self.command().args(arguments).output()?;
         Ok(CommandResult {
             success: output.status.success(),
             stdout: output.stdout,
@@ -627,10 +634,10 @@ impl EventMonitor {
 }
 
 impl EventMonitor {
-    pub fn start() -> Result<Option<Self>> {
+    pub fn start(route: &Route) -> Result<Option<Self>> {
         // Vega central buffers output and bounds command lifetimes. Do not
         // start an endless follower or try a direct bd when it times out.
-        match Route::configured()? {
+        match route {
             Route::Vega(_) => Ok(None),
             Route::Direct => Self::spawn(event_command, EVENT_RETRY).map(Some),
         }
@@ -1672,12 +1679,17 @@ exit 1"#,
             );
             return;
         }
-        assert_eq!(crate::agent::AgentSelection::load().available_count(), 0);
-        assert!(EventMonitor::start().unwrap().is_none());
+        let route = Route::configured().unwrap();
+        assert_eq!(
+            crate::agent::AgentSelection::load(&route).available_count(),
+            0
+        );
+        assert!(EventMonitor::start(&route).unwrap().is_none());
         let err = list(ListOptions::default()).unwrap_err();
         assert!(err.to_string().contains("refused list"));
         let owner = Arc::new(());
         let reader = optional::Reader {
+            route,
             owner: Arc::downgrade(&owner),
             request: Arc::downgrade(&owner),
         };

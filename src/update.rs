@@ -47,15 +47,13 @@ impl UpdateChecker {
         }
     }
 
-    pub fn start() -> Self {
+    pub fn start(route: &crate::bd::Route) -> Self {
         let mut checker = Self::disabled();
-        if crate::bd::Route::configured().is_ok_and(|route| {
-            enabled(
-                route,
-                &checker.installed,
-                std::env::var_os("BTUI_UPDATE_CHECK").as_deref(),
-            )
-        }) {
+        if enabled(
+            route,
+            &checker.installed,
+            std::env::var_os("BTUI_UPDATE_CHECK").as_deref(),
+        ) {
             checker.state = UpdateState::UpToDate;
             checker.recheck();
         }

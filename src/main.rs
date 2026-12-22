@@ -20,13 +20,13 @@ use ratatui::{
 };
 
 fn main() -> Result<()> {
-    beads_tui::bd::Route::configured()?;
+    let route = beads_tui::bd::Route::configured()?;
     let mut terminal = ratatui::init();
     if let Err(error) = execute!(std::io::stdout(), EnableMouseCapture) {
         ratatui::restore();
         return Err(error.into());
     }
-    let result = run(&mut terminal);
+    let result = run(&mut terminal, route);
     let mouse_result = execute!(std::io::stdout(), DisableMouseCapture);
     ratatui::restore();
     result?;
@@ -34,9 +34,9 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
-    let mut app = App::load();
-    let mut agents = AgentSelection::load();
+fn run(terminal: &mut ratatui::DefaultTerminal, route: beads_tui::bd::Route) -> Result<()> {
+    let mut agents = AgentSelection::load(&route);
+    let mut app = App::load(route);
     if let Some(diagnostic) = agents.take_diagnostic() {
         app.report_work_started(diagnostic, None);
     }

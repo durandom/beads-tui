@@ -14,6 +14,7 @@ use ratatui::widgets::ListState;
 
 use crate::bd::{
     CliSource, EventMonitor, Issue, IssueSource, ListOptions, ListSort, ListView, RelatedIssue,
+    Route,
 };
 use crate::{
     agent::AgentKind,
@@ -293,7 +294,8 @@ impl Drop for Prefetcher {
 }
 
 pub struct App {
-    pub(crate) polling_only: bool,
+    pub route: Route,
+    _owner: Arc<()>,
     optional: Option<optional::Optional>,
     blocking: optional::Blocking,
     pub panel: Option<Panel>,
@@ -354,17 +356,28 @@ const REVISION_POLL_INTERVAL: Duration = Duration::from_secs(2);
 const RECONCILIATION_INTERVAL: Duration = Duration::from_secs(30);
 
 impl App {
-    pub fn load() -> Self {
-        let mut app = Self::with_source(Box::new(CliSource));
-        app.optional = Some(optional::Optional::start());
+    pub fn load(route: Route) -> Self {
+        let owner = Arc::new(());
+        let source = CliSource {
+            route: route.clone(),
+            owner: Arc::downgrade(&owner),
+        };
+        let mut app = Self::new(Box::new(source), route, owner);
+        app.optional = Some(optional::Optional::start(&app.route));
         app.start_event_monitor();
-        app.updates = crate::update::UpdateChecker::start();
+        app.updates = crate::update::UpdateChecker::start(&app.route);
         app
     }
 
+    #[cfg(test)]
     fn with_source(source: Box<dyn IssueSource>) -> Self {
+        Self::new(source, Route::Direct, Arc::new(()))
+    }
+
+    fn new(source: Box<dyn IssueSource>, route: Route, owner: Arc<()>) -> Self {
         let mut app = Self {
-            polling_only: false,
+            route,
+            _owner: owner,
             optional: None,
             blocking: Default::default(),
             panel: None,
@@ -697,11 +710,8 @@ impl App {
 
     pub fn start_event_monitor(&mut self) {
         self.stop_event_monitor();
-        match EventMonitor::start() {
-            Ok(monitor) => {
-                self.polling_only = monitor.is_none();
-                self.event_monitor = monitor;
-            }
+        match EventMonitor::start(&self.route) {
+            Ok(monitor) => self.event_monitor = monitor,
             Err(error) => self.event_refresh_error = Some(error.to_string()),
         }
     }

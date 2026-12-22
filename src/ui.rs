@@ -308,7 +308,7 @@ fn draw_update_overlay(
 
 fn refresh_mode(app: &App) -> Span<'static> {
     Span::styled(
-        if app.polling_only {
+        if matches!(app.route, crate::bd::Route::Vega(_)) {
             " · Vega · polling only"
         } else {
             ""

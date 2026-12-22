@@ -1,6 +1,6 @@
 //! A dropped UI request cancels queued and running optional reads. Keep
 //! draining both pipes during stdin writes and reap the child before returning.
-use super::{CommandResult, CommandRunner, readonly_command};
+use super::{CommandResult, CommandRunner, Route};
 use std::{
     io::{self, Read, Write},
     process::Stdio,
@@ -10,6 +10,7 @@ use std::{
 };
 
 pub(crate) struct Reader {
+    pub route: Route,
     pub owner: Weak<()>,
     pub request: Weak<()>,
 }
@@ -21,7 +22,7 @@ impl Reader {
         if !self.active() {
             return Err(io::Error::other("request cancelled"));
         }
-        let mut command = readonly_command()?;
+        let mut command = self.route.command();
         command.args(args);
         self.execute(command, ids, Duration::from_secs(30))
     }
@@ -121,6 +122,7 @@ mod tests {
     fn batches_stdin_and_bounds_a_stalled_read() {
         let active = Arc::new(());
         let reader = Reader {
+            route: Route::Direct,
             owner: Arc::downgrade(&active),
             request: Arc::downgrade(&active),
         };
