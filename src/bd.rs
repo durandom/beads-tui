@@ -3,6 +3,7 @@ pub mod history;
 pub(crate) mod optional;
 pub mod readiness;
 pub mod registry;
+pub(crate) mod steering;
 pub mod tree;
 pub(crate) mod write;
 use std::{ffi::OsStr, io, path::PathBuf, process::Command, sync::Weak};

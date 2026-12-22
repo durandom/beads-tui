@@ -2,6 +2,8 @@
 
 ## 2026-12-22
 
+- Added [Work](vega.md#work), including the owner socket, ticket controls and confirmation flow.
+
 - Documented [Vega edits](vega.md#write-from-a-bead), human confirmation and how to check uncertain results.
 
 - Added the [Vega project switcher](vega.md#switch-projects), registry behavior and navigation scope.

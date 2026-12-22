@@ -1,6 +1,7 @@
 pub(crate) mod edit;
 mod optional;
 pub mod projects;
+pub(crate) mod steering;
 pub use optional::{Content, Panel};
 use projects::Bookmark;
 use std::{
@@ -305,6 +306,7 @@ pub struct App {
     blocking: optional::Blocking,
     pub panel: Option<Panel>,
     pub(crate) editor: Option<edit::Editor>,
+    pub(crate) work: Option<steering::Work>,
     back: Vec<optional::Back>,
     list_valid: bool,
     pub updates: crate::update::UpdateChecker,
@@ -390,6 +392,7 @@ impl App {
             blocking: Default::default(),
             panel: None,
             editor: None,
+            work: None,
             back: vec![],
             list_valid: false,
             updates: crate::update::UpdateChecker::disabled(),
@@ -448,6 +451,9 @@ impl App {
 
     pub fn poll(&mut self) {
         self.poll_edit();
+        if let Some(work) = &mut self.work {
+            work.poll();
+        }
         self.updates.poll();
         self.poll_optional();
         self.poll_work_launches();

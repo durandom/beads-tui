@@ -2,7 +2,7 @@
 
 This compact knowledge base records durable product and architecture decisions. It does not duplicate the live Beads backlog.
 
-- [Vega fork](vega.md) — build, project switcher, human edits, command routing, disabled integrations and upstream merges
+- [Vega fork](vega.md) — build, project switcher, Work, human edits, command routing, disabled integrations and upstream merges
 - [Product](product.md) — audience, first release, and deliberate exclusions
 - [Architecture](architecture.md) — current implementation boundaries and data flow
 - [Optional Beads reads](architecture.md#optional-beads-reads) — capability checks, dependency guards and navigation

@@ -16,6 +16,14 @@ in `bd::write` checks the snapshot, rechecks permissions, sends at most
 one Vega command and reads the result back. A verification retry skips
 the send. The editor keeps the active project fixed during this sequence.
 
+[Work](vega.md#work) lives in `app::steering`. One view owns the selected
+location, its last successful read time, a single worker reply channel
+and any preview. Opening a ticket uses a fresh `TicketV1` read by ID.
+`bd::steering` calls the local Vega API, checks response identity and schema,
+and rejects agent actions at the command boundary. `ui::steering` renders
+the server lists without reclassifying tickets. Only the owner computes
+effective intent, journals changes and checks revisions.
+
 ## Current implementation
 
 `btui` is a single Rust process with six small boundaries:
