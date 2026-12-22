@@ -1,3 +1,4 @@
+mod steering;
 use ratatui::{
     Frame,
     crossterm::event::KeyCode,
@@ -23,6 +24,7 @@ const GREEN: Color = Color::Rgb(166, 227, 161);
 const YELLOW: Color = Color::Rgb(249, 226, 175);
 const RED: Color = Color::Rgb(243, 139, 168);
 
+const WORK_KEY: &str = " w Work ";
 const PROJECT_KEY: &str = " p projects ";
 
 fn header(app: &App, line: Line<'static>) -> Text<'static> {
@@ -35,6 +37,7 @@ fn header(app: &App, line: Line<'static>) -> Text<'static> {
                 PROJECT_KEY,
                 Style::default().bg(MAUVE).fg(Color::Black).bold(),
             ),
+            Span::styled(WORK_KEY, Style::default().bg(BLUE).fg(Color::Black).bold()),
             Span::styled(
                 format!(" {} ", location.project),
                 Style::default().fg(INK).bold(),
@@ -124,6 +127,10 @@ pub fn draw_projects(frame: &mut Frame, picker: &Picker) {
 }
 
 pub fn draw(frame: &mut Frame, app: &mut App, agent: Option<AgentKind>) {
+    if let Some(work) = &mut app.work {
+        steering::draw(frame, work);
+        return;
+    }
     if let Some(editor) = &mut app.editor {
         draw_editor(
             frame,
@@ -1049,6 +1056,15 @@ pub fn click_target(
         && (area.x..area.x + PROJECT_KEY.len() as u16).contains(&column)
     {
         return Some(ClickTarget::Key(KeyCode::Char('p')));
+    }
+    let start = area.x.saturating_add(PROJECT_KEY.len() as u16);
+    let end = start.saturating_add(WORK_KEY.len() as u16);
+    if app.project.is_some()
+        && row == area.y
+        && area.right() >= end
+        && (start..end).contains(&column)
+    {
+        return Some(ClickTarget::Key(KeyCode::Char('w')));
     }
     let position = Position::new(column, row);
     let (_, footer) = footer_areas(page[2]);

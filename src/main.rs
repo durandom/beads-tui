@@ -105,6 +105,13 @@ fn run(terminal: &mut ratatui::DefaultTerminal, route: beads_tui::bd::Route) -> 
         }
 
         let input = event::read()?;
+        if app.in_work() {
+            last_click = None;
+            if app.work_input(input) {
+                return Ok(());
+            }
+            continue;
+        }
         if app.editing() {
             last_click = None;
             if app.edit_input(input) {
@@ -259,6 +266,11 @@ fn run(terminal: &mut ratatui::DefaultTerminal, route: beads_tui::bd::Route) -> 
             }
             UpdateAction::Ignore => continue,
             UpdateAction::PassThrough => {}
+        }
+        if code == KeyCode::Char('w') && app.project.is_some() && (!app.filtering || from_mouse) {
+            app.filtering = false;
+            app.open_work();
+            continue;
         }
         if code == KeyCode::Char('p') && app.project.is_some() && (!app.filtering || from_mouse) {
             app.filtering = false;
