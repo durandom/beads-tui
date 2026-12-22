@@ -92,6 +92,7 @@ fn draw_issue_screen(frame: &mut Frame, app: &mut App, agent: Option<AgentKind>)
                 Style::default().fg(INK).add_modifier(Modifier::BOLD),
             ),
             Span::styled(loading, Style::default().fg(BLUE)),
+            refresh_mode(app),
         ]))
         .block(
             Block::default()
@@ -298,6 +299,17 @@ fn draw_update_overlay(
     );
 }
 
+fn refresh_mode(app: &App) -> Span<'static> {
+    Span::styled(
+        if app.polling_only {
+            " · Vega · polling only"
+        } else {
+            ""
+        },
+        Style::default().fg(MUTED),
+    )
+}
+
 fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
     let count = format!(
         " {}/{} issue{} · {} · {}{} ",
@@ -332,6 +344,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
         ),
         Span::styled("  task browser", Style::default().fg(MUTED)),
         Span::styled(count, Style::default().fg(BLUE)),
+        refresh_mode(app),
     ]);
     frame.render_widget(
         Paragraph::new(title).block(

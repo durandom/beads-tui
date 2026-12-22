@@ -21,7 +21,7 @@ impl Reader {
         if !self.active() {
             return Err(io::Error::other("request cancelled"));
         }
-        let mut command = readonly_command();
+        let mut command = readonly_command()?;
         command.args(args);
         self.execute(command, ids, Duration::from_secs(30))
     }

@@ -293,6 +293,7 @@ impl Drop for Prefetcher {
 }
 
 pub struct App {
+    pub(crate) polling_only: bool,
     optional: Option<optional::Optional>,
     blocking: optional::Blocking,
     pub panel: Option<Panel>,
@@ -363,6 +364,7 @@ impl App {
 
     fn with_source(source: Box<dyn IssueSource>) -> Self {
         let mut app = Self {
+            polling_only: false,
             optional: None,
             blocking: Default::default(),
             panel: None,
@@ -696,7 +698,10 @@ impl App {
     pub fn start_event_monitor(&mut self) {
         self.stop_event_monitor();
         match EventMonitor::start() {
-            Ok(monitor) => self.event_monitor = Some(monitor),
+            Ok(monitor) => {
+                self.polling_only = monitor.is_none();
+                self.event_monitor = monitor;
+            }
             Err(error) => self.event_refresh_error = Some(error.to_string()),
         }
     }

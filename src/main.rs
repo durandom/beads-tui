@@ -20,6 +20,7 @@ use ratatui::{
 };
 
 fn main() -> Result<()> {
+    beads_tui::bd::Route::configured()?;
     let mut terminal = ratatui::init();
     if let Err(error) = execute!(std::io::stdout(), EnableMouseCapture) {
         ratatui::restore();
