@@ -10,6 +10,12 @@ registered checkout. Dropping the app cancels Vega reads and discards
 the channels. Only a navigation bookmark keyed by project and checkout
 survives. The process working directory stays unchanged.
 
+For [human edits](vega.md#write-from-a-bead), `app::edit` holds a snapshot
+and captures all input through confirmation and verification. A worker
+in `bd::write` checks the snapshot, rechecks permissions, sends at most
+one Vega command and reads the result back. A verification retry skips
+the send. The editor keeps the active project fixed during this sequence.
+
 ## Current implementation
 
 `btui` is a single Rust process with six small boundaries:

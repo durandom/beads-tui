@@ -1,5 +1,7 @@
 > **Vega fork** · [Build and configure the fork](docs/vega.md) and run
 > `BTUI_BD=vega btui`. Press `p` or click **p projects** to [switch checkouts](docs/vega.md#switch-projects).
+> Open a bead with Enter to [comment, change labels or answer a decision](docs/vega.md#write-from-a-bead)
+> in a human Vega session. Direct bd stays read-only.
 > The release badges, archives
 > and launcher examples below refer to upstream. Agent launches and update
 > checks default off and stay off on the Vega route.
