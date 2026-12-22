@@ -1,5 +1,9 @@
 # Documentation log
 
+## 2026-12-22
+
+- Documented the [Vega fork](vega.md), its read route, refresh policy and direct-mode opt-ins.
+
 ## 2026-12-15
 
 - Documented [detail refresh after a probe failure and diagnostic return during a conflicting list refresh](architecture.md#optional-beads-reads) and the [detail retry PTY command](beads-compatibility.md).

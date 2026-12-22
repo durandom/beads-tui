@@ -1,0 +1,87 @@
+# btui on Vega
+
+This fork of [Andreas Dellrud's btui v0.5.0](https://github.com/AndreasDellrud/beads-tui/tree/28e03140d32deb9363da05ef4bd11640fd15ea99)
+keeps the [MIT notice](../LICENSE). It browses one checkout at a time. Vega owns
+database access and the UAC starts agents. Browsing Ready grants no permission
+to start work.
+
+## Build and run
+
+Use Rust 1.88 or newer and the fork's lockfile. In a checkout of
+`github.com/durandom/beads-tui`, run the following commands.
+
+```sh
+nice cargo build --locked
+nice cargo test --locked
+nice cargo install --path . --locked --root "$HOME/.local"
+```
+
+The install step builds a release binary in `~/.local/bin`. For a smoke test
+without installation, use the absolute path to `target/debug/btui` instead.
+Upstream release archives lack this fork's Vega route.
+
+In a human shell with `vega`, its bd plugin and the original `bd` on PATH,
+change to a provisioned project checkout. Check its registration and try the
+same read btui uses before opening the browser.
+
+```sh
+vega bd status
+vega bd run -- -C "$PWD" --readonly list --json --limit 0 --status open,in_progress,blocked --sort priority
+BTUI_BD=vega btui
+```
+
+To keep that route for subsequent sessions, export `BTUI_BD=vega` in the
+human shell profile. The header shows **Vega · polling only**. A missing
+marker is reason to check the executable and environment. Exit and restart
+after a route or checkout change.
+
+## Routing and refresh
+
+- Unset `BTUI_BD` or `BTUI_BD=bd` uses upstream direct `bd` on PATH, including
+  its optional event follower. Other values besides `bd` and `vega` fail at startup.
+- `BTUI_BD=vega` captures the current directory and passes it as one argument to
+  `vega bd run -- -C <checkout> --readonly …` for every read, including the
+  version probe, background reads and relationship previews. No command string
+  is evaluated. A failed Vega read never retries direct bd.
+- Before cutover, Vega uses the checkout's replicated database. After a
+  coordinated cutover, the same command uses Vega's central client. Vega owns
+  configuration, grants and credentials. btui cannot select a server, attach
+  the checkout or start replication. Restart the browser after the switch.
+- Vega's central client buffers results and limits project commands to 30 s.
+  Both Vega modes therefore skip `events tail --follow`. btui polls `vc status`
+  every two seconds and reconciles every 30 seconds. Press `r` for a manual
+  refresh. A failed refresh may leave the last good view on screen. Check
+  the error, run `vega bd status` and ask the UAC about missing access.
+  btui also treats stderr diagnostics as errors even on exit 0. Check the
+  project's Git `beads.role` setting with its owner if bd warns about it.
+
+## What works
+
+With bd 1.3.4 on both routes through Vega, `1`, `2` and `3` use active,
+ready and closed lists. Click to select, scroll the wheel over a pane, and
+press Enter for details with comments and relationships. Use `t` for the
+dependency tree, `y` for the readiness explanation and `/` for local search.
+Escape returns. These paths were checked with a replicated project and a
+disposable central attachment in private PTYs.
+
+In 1.3.4, `versions` and `blocked --flags` are unavailable. The history
+and server filter panels explain the 1.4 requirement. Readiness uses
+`ready --limit 0` on 1.3.4. Absence from that list alone leaves readiness
+unknown. No 1.4 server was tested for this fork.
+
+## Upstream options and maintenance
+
+The fork defaults to no release checks and no agent discovery, selection
+or worktree launch. The `u` overlay shows the disabled state. Only direct
+mode accepts `BTUI_UPDATE_CHECK=1` for upstream stable release notices or
+`BTUI_LAUNCHER=1` for the upstream agent controls. The Vega route ignores
+both opt-ins. The upstream implementations remain in place for easier merges.
+
+For the fork maintainer, start a review branch from the fork's main branch.
+Fetch the `upstream` remote, verify the intended tag and merge that tag into
+the review branch. Preserve the license and inspect new command sites in
+`src/bd.rs` and `src/bd/`, event handling, updater and launcher defaults,
+and footer hit testing. Run `nice ./scripts/validate`, the locked build and
+tests above, and `git diff --check`. Repeat the PTY checks in both storage
+modes, including a refused read with no fallback. Have the UAC land the
+reviewed branch and rebuild from the fork.
