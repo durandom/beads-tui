@@ -367,3 +367,141 @@ impl Work {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+    const PROJECT: &str = "demo/work";
+
+    fn read(ticket: Value) -> Work {
+        let mut work = Work::new(
+            Location {
+                project: PROJECT.into(),
+                checkout: "demo".into(),
+            },
+            Some("t-1".into()),
+        );
+        let get = Request::Get(work.target.clone());
+        let reply = get.decode(PROJECT, ticket);
+        work.receive(get, reply);
+        work
+    }
+    fn ticket() -> Value {
+        json!({"schema":1,"kind":"TicketV1","id":"t-1","revision":"rev","status":"open","issue_type":"epic",
+            "can_steer":true,"controls_available":true})
+    }
+    fn plan(id: &str, status: &str) -> Value {
+        json!({"kind":"SteeringPreviewV1","schema":1,"id":id,"status":status,"project":PROJECT,"bead":"t-1",
+            "revision":"rev","action":"go","old_labels":[],"new_labels":["steer:go"],"children":[{"id":"child-1"}],
+            "exclusions":[],"batch_exclusions":[],"blockers":[],"running_workers":[],"reemerging_go":[],"unresolved_actions":[]})
+    }
+
+    #[test]
+    fn ticket_requires_owner_freshness_identity_and_human() {
+        let mut w = read(ticket());
+        let at = w.last_good.unwrap();
+        for key in ['g', 'h', 'c'] {
+            let code = KeyCode::Char(key);
+            assert!(matches!(
+                w.action(code, at, false),
+                Some(Request::Preview { .. })
+            ));
+            assert!(w.action(code, at, true).is_none());
+            assert!(w.action(code, at + FRESH, false).is_none());
+        }
+        w.receive(Request::Get(w.target.clone()), Err("offline"));
+        assert!(w.ticket.is_some());
+        assert_eq!(w.last_good, Some(at));
+        assert!(w.action(KeyCode::Char('g'), at, false).is_none());
+        for (field, val) in [
+            ("id", json!("different")),
+            ("schema", json!(2)),
+            ("project", json!("other")),
+            ("controls_available", json!(false)),
+            ("can_steer", json!(false)),
+            ("controls_error", json!("owner missing")),
+            ("status", json!("closed")),
+            ("labels", json!(["slayer-decision"])),
+            ("labels", json!(["uac-tracker"])),
+        ] {
+            let mut t = ticket();
+            t[field] = val;
+            assert!(
+                read(t)
+                    .action(KeyCode::Char('g'), Instant::now(), false)
+                    .is_none(),
+                "{field}"
+            );
+        }
+    }
+
+    #[test]
+    fn changed_membership_requires_review_and_a_new_confirmation() {
+        let mut w = read(ticket());
+        let now = Instant::now();
+        let confirm = KeyCode::Char('y');
+        assert!(w.action(confirm, now, false).is_none());
+        let req = w.action(KeyCode::Char('g'), now, false).unwrap();
+        let reply = req.decode(PROJECT, plan("one", "preview"));
+        w.receive(req, reply);
+        assert!(w.action(confirm, now, false).is_none());
+        w.reviewed = true;
+        assert!(w.action(confirm, now, true).is_none());
+        assert!(w.action(confirm, now + FRESH, false).is_none());
+        let first = w.action(confirm, now, false).unwrap();
+        assert!(matches!(&first,Request::Apply{id,..} if id=="one"));
+        assert!(first.decode(PROJECT, plan("one", "changed")).is_err());
+        let mut changed = plan("two", "changed");
+        changed["children"] = json!([{"id":"child-1"},{"id":"child-2"}]);
+        changed["revision"] = json!("new");
+        let reply = first.decode(PROJECT, changed);
+        w.receive(first, reply);
+        assert_eq!(w.preview.as_ref().unwrap().children.len(), 2);
+        assert!(w.action(confirm, now, false).is_none());
+        w.reviewed = true;
+        let second = w.action(confirm, now, false).unwrap();
+        assert!(matches!(&second,Request::Apply{id,..} if id=="two"));
+        assert!(second.decode(PROJECT, plan("one", "applied")).is_err());
+        w.receive(second, Err("timeout"));
+        assert_eq!(w.preview.as_ref().unwrap().status, Status::Pending);
+        assert!(w.action(confirm, now, false).is_none());
+        w.reviewed = true;
+        let retry = w.action(confirm, now, false).unwrap();
+        assert!(matches!(&retry,Request::Apply{id,..} if id=="two"));
+        let reply = retry.decode(PROJECT, plan("two", "applied"));
+        w.receive(retry, reply);
+        assert!(w.preview.is_none());
+        assert!(w.action(confirm, now, false).is_none());
+    }
+
+    #[test]
+    fn board_preserves_owner_order_and_selection_on_refresh() {
+        let mut w = Work::new(
+            Location {
+                project: PROJECT.into(),
+                checkout: "demo".into(),
+            },
+            None,
+        );
+        let mut t = ticket();
+        t["id"] = json!("t-2");
+        let mut board = json!({"kind":"BoardV1","schema":1,"revision":"rev","project":PROJECT,"tracker":"tracker","mode":"off",
+            "decisions":[],"ready":[t,ticket()],"active":[],"held":[]});
+        let get = Request::Get(None);
+        let reply = get.decode(PROJECT, board.clone());
+        w.receive(get.clone(), reply);
+        w.key(KeyCode::Char('2'));
+        assert_eq!(w.rows()[0].id, "t-2");
+        board["ready"].as_array_mut().unwrap().reverse();
+        let reply = get.decode(PROJECT, board.clone());
+        w.receive(get.clone(), reply);
+        assert_eq!(w.index, 1);
+        assert_eq!(
+            w.disabled(Instant::now(), false),
+            Some("Owner controls unavailable")
+        );
+        board["ready"][0]["revision"] = json!("mixed");
+        assert!(get.decode(PROJECT, board).is_err());
+    }
+}

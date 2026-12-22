@@ -316,3 +316,48 @@ impl Request {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn agents_can_only_get_and_confirmation_sends_only_the_preview_id() {
+        let get = Request::Get(Some("demo-1".into()));
+        assert_eq!(
+            get.params("project", true).unwrap(),
+            ("steering.get", json!({"project":"project","bead":"demo-1"}))
+        );
+        for (action, name) in [
+            (Action::Go, "go"),
+            (Action::Hold, "hold"),
+            (Action::Clear, "clear"),
+        ] {
+            let preview = Request::Preview {
+                bead: "demo-1".into(),
+                action,
+            };
+            let apply = Request::Apply {
+                bead: "demo-1".into(),
+                action,
+                id: "receipt".into(),
+            };
+            assert!(preview.params("project", true).is_err());
+            assert!(apply.params("project", true).is_err());
+            assert_eq!(
+                preview.params("project", false).unwrap(),
+                (
+                    "steering.preview",
+                    json!({"project":"project","bead":"demo-1","action":name})
+                )
+            );
+            assert_eq!(
+                apply.params("project", false).unwrap(),
+                (
+                    "steering.apply",
+                    json!({"project":"project","preview":"receipt"})
+                )
+            );
+        }
+    }
+}

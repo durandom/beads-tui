@@ -383,3 +383,80 @@ pub(super) fn draw(frame: &mut Frame, work: &mut Work) {
     };
     frame.render_widget(Line::styled(help, Style::default().fg(BLUE)), keys);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn ticket_displays_missing_facts_as_unknown_and_empty_blockers_as_none() {
+        let t: Ticket = serde_json::from_value(json!({
+            "schema":1,"kind":"TicketV1","id":"demo-1","revision":"rev","blockers":[],
+            "effective_intent":"hold","intent_source":"demo-epic","checkpoint_pending":true
+        }))
+        .unwrap();
+        let text = detail(&t)
+            .into_iter()
+            .map(|l| l.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        for label in [
+            "Branch",
+            "Head",
+            "Gate",
+            "Tested SHA",
+            "Last action",
+            "Selection",
+            "Reasons",
+        ] {
+            assert!(text.contains(&format!("{label}  unknown")));
+        }
+        assert!(text.contains("Blockers  none"));
+        assert!(text.contains("hold · from demo-epic"));
+        assert!(text.contains("Checkpoint  pending"));
+    }
+
+    #[test]
+    fn preview_shows_the_scope_of_an_epic_change() {
+        let p: Preview = serde_json::from_value(json!({
+            "schema":1,"project":"sample/app","id":"second","bead":"demo","action":"clear",
+            "status":"changed","revision":"new","old_labels":["steer:hold"],"new_labels":[],
+            "children":[{"id":"child"}],"exclusions":[{"id":"nested","reason":"nested epic"}],
+            "batch_exclusions":["batch"],"blockers":[{"id":"child","blockers":["dependency"]}],
+            "running_workers":[{"id":"worker","owner":"owner","status":"in_progress"}],
+            "reemerging_go":[{"id":"other","source":"earlier"}],
+            "unresolved_actions":[{"id":"event","bead":"child","outcome":"pending"}]
+        }))
+        .unwrap();
+        let text = preview(&p)
+            .into_iter()
+            .map(|l| l.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        for item in [
+            "Clear · demo · Changed",
+            "sample/app",
+            "Remove  steer:hold",
+            "Add  none",
+            "Affected children  child",
+            "nested epic",
+            "batch",
+            "child needs dependency",
+            "worker · owner",
+            "other from earlier",
+            "pending (event)",
+            "Preview ID  second",
+        ] {
+            assert!(text.contains(item), "{item}");
+        }
+    }
+
+    #[test]
+    fn edit_time_is_not_the_dispatcher_clock() {
+        assert_eq!(edited("invalid"), "unknown");
+        assert_ne!(edited("2026-01-02T03:04:05Z"), "unknown");
+        assert_eq!(utc(None), "unknown");
+        assert_eq!(utc(Some(60_000)), "1970-01-01 00:01 UTC");
+    }
+}
